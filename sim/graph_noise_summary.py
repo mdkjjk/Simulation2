@@ -1,3 +1,4 @@
+
 import pandas as pd
 import matplotlib
 import matplotlib.pyplot as plt
@@ -11,7 +12,6 @@ matplotlib.use("Agg")
 
 BASE_DIR = Path("./combination/plots")
 
-# プロトコルと読み込むCSVファイル名
 PROTOCOLS = {
     "bennet": "Bennet result_1.csv",
     "deutsch": "Deutsch result_1.csv",
@@ -24,37 +24,32 @@ PROTOCOLS = {
     "protect-deutsch": "protect-deutsch summary.csv"
 }
 
-# グラフの凡例に表示する名前
 LABEL = {
     "bennet": "Recurrence",
     "deutsch": "QPA",
     "filter": "Filter",
-    "filter-bennet": "Filter-Bennet",
+    "filter-bennet": "Filter-Recurrence",
     "filter-deutsch": "Filter-QPA",
-    "original": "Srandard",
+    "original": "Standard",
     "protect": "WMFR",
     "protect-bennet": "WMFR-Recurrence",
     "protect-deutsch": "WMFR-QPA"
 }
 
-# ノイズ
 NOISES = [
     "amplitude",
     "depolar",
     "phase"
 ]
 
-# node_distanceごとに平均値を計算するプロトコル
 AVERAGE_PROTOCOLS = [
     "bennet",
     "deutsch",
     "original"
 ]
 
-# グラフの保存先
 SAVE_DIR = BASE_DIR / "comparison"
 
-# プロトコルごとの線種
 LINE_STYLES = {
     "bennet": "-",
     "deutsch": "--",
@@ -67,7 +62,6 @@ LINE_STYLES = {
     "protect-deutsch": "--"
 }
 
-# プロトコルごとのマーカー
 MARKERS = {
     "bennet": "o",
     "deutsch": "s",
@@ -80,14 +74,12 @@ MARKERS = {
     "protect-deutsch": "h"
 }
 
+
 # ==================================================
 # CSV読み込み
 # ==================================================
 
 def load_csv(protocol, filename, noise):
-    """
-    CSVファイルを読み込む
-    """
 
     path = (
         BASE_DIR
@@ -106,7 +98,7 @@ def load_csv(protocol, filename, noise):
     ]
 
     df = df.drop(columns=unnamed_columns)
-    
+
     return df
 
 
@@ -115,9 +107,6 @@ def load_csv(protocol, filename, noise):
 # ==================================================
 
 def get_rate_column(noise):
-    """
-    ノイズの種類に応じて減衰率の列名を取得する
-    """
 
     if noise == "depolar":
         return "depolar_rate"
@@ -129,9 +118,10 @@ def get_rate_column(noise):
 # 統計処理
 # ==================================================
 
-def calc_statistics(df, protocol, noise_rate):
+def calc_statistics(df, protocol, rate_column):
+
     """
-    減衰率ごとの平均値を計算する
+    減衰率ごとの平均値を計算する。
 
     result_1.csv：
         減衰率ごとに数値列の平均値を計算
@@ -143,14 +133,15 @@ def calc_statistics(df, protocol, noise_rate):
     if protocol in AVERAGE_PROTOCOLS:
 
         summary = (
-            df.groupby(noise_rate)
+            df.groupby(rate_column)
             .mean(numeric_only=True)
             .reset_index()
         )
 
     else:
+
         summary = (
-            df.sort_values(noise_rate)
+            df.sort_values(rate_column)
             .reset_index(drop=True)
         )
 
@@ -158,8 +149,48 @@ def calc_statistics(df, protocol, noise_rate):
 
 
 # ==================================================
+# fidelity最大の行を抽出
+# ==================================================
+
+def select_best_fidelity(df, rate_column):
+
+    """
+    減衰率ごとにfidelityが最大の行を抽出する。
+
+    fidelityが最大となった行の全列を保持する。
+    """
+
+    if "fidelity" not in df.columns:
+        print("Warning: fidelity column not found.")
+        return df.iloc[0:0].copy()
+
+    # fidelityが欠損している行を除外
+    valid_df = df.dropna(subset=["fidelity"]).copy()
+
+    if valid_df.empty:
+        return valid_df
+
+    # 減衰率ごとにfidelityが最大の行番号を取得
+    best_indices = (
+        valid_df.groupby(rate_column)["fidelity"].idxmax()
+    )
+
+    # 該当する行の全列を取得
+    best_df = (
+        valid_df.loc[best_indices]
+        .sort_values(rate_column)
+        .reset_index(drop=True)
+    )
+
+    return best_df
+
+
+# ==================================================
 # グラフ作成
 # ==================================================
+
+# 全ノイズ・全プロトコルのデータを格納
+all_best_data = []
 
 for noise in NOISES:
 
@@ -190,10 +221,43 @@ for noise in NOISES:
             print(f"CSV not found : {protocol} ({noise})")
             continue
 
-        # node_distanceごとの統計処理
-        data = calc_statistics(df, protocol, rate_column)
+        # 減衰率ごとの統計処理
+        data = calc_statistics(
+            df,
+            protocol,
+            rate_column
+        )
 
-        data_dict[protocol] = data
+        # 減衰率ごとにfidelity最大の行を抽出
+        best_data = select_best_fidelity(
+            data,
+            rate_column
+        )
+
+        if best_data.empty:
+            print(f"No valid fidelity data : {protocol}")
+            continue
+
+        data_dict[protocol] = best_data
+
+        # ------------------------------------------
+        # CSV保存用データを作成
+        # ------------------------------------------
+
+        save_data = best_data.copy()
+
+        # ノイズの種類を追加
+        save_data.insert(0, "noise", noise)
+
+        # プロトコル名を追加
+        save_data.insert(1, "protocol", protocol)
+
+        # グラフの凡例名を追加
+        save_data.insert(2, "protocol_label", LABEL[protocol])
+
+        all_best_data.append(save_data)
+
+        print(f"Selected rows: {len(best_data)}")
 
     if len(data_dict) == 0:
         print("No data.")
@@ -203,7 +267,6 @@ for noise in NOISES:
     # グラフ化する列を取得
     # ----------------------------------------------
 
-    # 全プロトコルに存在する数値列を収集
     parameters = set()
 
     for data in data_dict.values():
@@ -228,11 +291,9 @@ for noise in NOISES:
 
         for protocol, data in data_dict.items():
 
-            # 対象の列が存在しない場合はスキップ
             if column not in data.columns:
                 continue
 
-            # 欠損値を除外
             plot_data = data[
                 [rate_column, column]
             ].dropna()
@@ -290,9 +351,7 @@ for noise in NOISES:
             exist_ok=True
         )
 
-        save_path = (
-            save_dir / f"{column}.png"
-        )
+        save_path = save_dir / f"{column}.png"
 
         plt.savefig(
             save_path,
@@ -301,8 +360,60 @@ for noise in NOISES:
 
         plt.close()
 
-        print("\n--------------------")
         print(f"Saved : {save_path}")
+
+
+# ==================================================
+# 全データを1つのCSVにまとめる
+# ==================================================
+
+if all_best_data:
+
+    combined_df = pd.concat(
+        all_best_data,
+        ignore_index=True,
+        sort=False
+    )
+
+    # ノイズ・プロトコル・減衰率の順に並べる
+    combined_df = combined_df.sort_values(
+        ["noise", "protocol"]
+    ).reset_index(drop=True)
+
+    # 減衰率の列名が異なるため、並べ替え後に各ノイズ内で整列
+    combined_df["_rate_sort"] = combined_df.apply(
+        lambda row: (
+            row["depolar_rate"]
+            if row["noise"] == "depolar"
+            else row["damp_rate"]
+        ),
+        axis=1
+    )
+
+    combined_df = combined_df.sort_values(
+        ["noise", "protocol", "_rate_sort"]
+    ).drop(columns=["_rate_sort"]).reset_index(drop=True)
+
+    # 保存先ディレクトリを作成
+    SAVE_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    csv_path = SAVE_DIR / "best_fidelity_noise_data.csv"
+
+    combined_df.to_csv(
+        csv_path,
+        index=False
+    )
+
+    print("\n===== CSV SAVED =====")
+    print(f"Saved : {csv_path}")
+    print(f"Total rows : {len(combined_df)}")
+
+else:
+
+    print("No data to save.")
 
 
 print("\nFinished.")
