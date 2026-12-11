@@ -327,6 +327,35 @@ def create_heatmap(
                 zorder=5
             )
 
+    # Fidelityが0.9以上の組み合わせに緑色の丸印を表示
+    threshold = 0.9
+
+    for rate in diff_pivot.columns:
+        protect_values = protect_pivot[rate]
+        other_values = other_pivot[rate]
+
+        # どちらか一方でもFidelityが0.9以上なら対象
+        high_fidelity = (
+            (protect_values >= threshold)
+            | (other_values >= threshold)
+        )
+
+        x_position = diff_pivot.columns.get_loc(rate)
+
+        for combination in high_fidelity[high_fidelity].index:
+            y_position = diff_pivot.index.get_loc(combination)
+
+            ax.scatter(
+                x_position,
+                y_position,
+                marker=".",
+                s=80,
+                facecolors="lime",
+                edgecolors="black",
+                linewidths=1,
+                zorder=6
+            )
+
     # --------------------------------------------------
     # カラーバー
     # --------------------------------------------------
