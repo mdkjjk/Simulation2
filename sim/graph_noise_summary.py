@@ -296,7 +296,13 @@ for noise in NOISES:
 
             plot_data = data[
                 [rate_column, column]
-            ].dropna()
+            ].dropna().copy()
+
+            # pairs列は、指定した3プロトコル以外を2で割る
+            if column == "pairs" and protocol not in {
+                "filter", "protect", "original"
+            }:
+                plot_data[column] = plot_data[column] / 2
 
             if plot_data.empty:
                 continue
