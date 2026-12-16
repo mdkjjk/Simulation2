@@ -294,7 +294,7 @@ for noise in NOISES:
                 markersize=6,
                 markerfacecolor="white",
                 markeredgewidth=1.5,
-                markevery=2,
+                markevery=1,
                 linewidth=2,
                 label=LABEL[protocol],
                 zorder=2
