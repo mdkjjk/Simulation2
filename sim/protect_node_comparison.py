@@ -146,9 +146,19 @@ def compare_fidelity(
         "theta"
     ]
 
+    # 比較に必要な列だけを抽出
+    protect_data = protect_df[
+        keys + ["fidelity"]
+    ].copy()
+
+    other_data = other_df[
+        keys + ["fidelity"]
+    ].copy()
+
+    # 同じ条件のデータ同士を結合
     merged = pd.merge(
-        protect_df,
-        other_df,
+        protect_data,
+        other_data,
         on=keys,
         how="inner",
         suffixes=("_protect", "_other")
@@ -168,27 +178,27 @@ def compare_fidelity(
         # Fidelityを比較
         if fidelity_protect > fidelity_other:
             winner = protect_protocol
-            source_data = protect_df[
-                (protect_df["node_distance"] == row["node_distance"])
-                & (protect_df["omega"] == row["omega"])
-                & (protect_df["theta"] == row["theta"])
+            source_data = protect_data[
+                (protect_data["node_distance"] == row["node_distance"])
+                & (protect_data["omega"] == row["omega"])
+                & (protect_data["theta"] == row["theta"])
             ].iloc[0]
 
         elif fidelity_protect < fidelity_other:
             winner = other_protocol
-            source_data = other_df[
-                (other_df["node_distance"] == row["node_distance"])
-                & (other_df["omega"] == row["omega"])
-                & (other_df["theta"] == row["theta"])
+            source_data = other_data[
+                (other_data["node_distance"] == row["node_distance"])
+                & (other_data["omega"] == row["omega"])
+                & (other_data["theta"] == row["theta"])
             ].iloc[0]
 
         else:
             winner = "Tie"
 
-            source_data = protect_df[
-                (protect_df["node_distance"] == row["node_distance"])
-                & (protect_df["omega"] == row["omega"])
-                & (protect_df["theta"] == row["theta"])
+            source_data = protect_data[
+                (protect_data["node_distance"] == row["node_distance"])
+                & (protect_data["omega"] == row["omega"])
+                & (protect_data["theta"] == row["theta"])
             ].iloc[0]
 
         result = source_data.to_dict()
@@ -216,6 +226,63 @@ def compare_fidelity(
         results.append(result)
 
     return pd.DataFrame(results)
+
+
+# ==================================================
+# Fidelityが0.9以上となる組み合わせの割合
+# ==================================================
+
+def calculate_high_fidelity_ratio(
+    result_df,
+    protect_protocol,
+    other_protocol,
+    threshold=0.9
+):
+    """
+    Fidelityがthreshold以上となる
+    (omega, theta, node_distance)の組み合わせの割合を計算する。
+    """
+
+    total_combinations = len(result_df)
+
+    if total_combinations == 0:
+        print("No combinations to calculate.")
+        return
+
+    # ProtectのFidelityが0.9以上となる組み合わせ数
+    protect_count = (
+        result_df["fidelity_protect"] >= threshold
+    ).sum()
+
+    # 比較対象のFidelityが0.9以上となる組み合わせ数
+    other_count = (
+        result_df["fidelity_other"] >= threshold
+    ).sum()
+
+    # 割合を計算
+    protect_ratio = (
+        protect_count / total_combinations * 100
+    )
+
+    other_ratio = (
+        other_count / total_combinations * 100
+    )
+
+    print("\n===== High Fidelity Ratio =====")
+    print(f"Threshold: Fidelity >= {threshold}")
+    print(f"Total combinations: {total_combinations}")
+
+    print(
+        f"{PROTOCOLS[protect_protocol]}: "
+        f"{protect_count}/{total_combinations} "
+        f"({protect_ratio:.2f}%)"
+    )
+
+    print(
+        f"{PROTOCOLS[other_protocol]}: "
+        f"{other_count}/{total_combinations} "
+        f"({other_ratio:.2f}%)"
+    )
 
 
 # ==================================================
@@ -505,6 +572,14 @@ for noise in NOISES:
         if result_df.empty:
             print("No matching combinations.")
             continue
+
+        # Fidelityが0.9以上となる組み合わせの割合を計算
+        calculate_high_fidelity_ratio(
+            result_df,
+            protect_protocol,
+            other_protocol,
+            threshold=0.9
+        )
 
         all_results.append(result_df)
 

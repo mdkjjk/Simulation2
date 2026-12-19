@@ -142,9 +142,14 @@ def compare_fidelity(
     fidelityが大きい方の行のデータを採用する。
     """
 
-    # 比較に必要な列を取得
-    filter_data = filter_df.copy()
-    other_data = other_df.copy()
+    # 比較に必要な列だけを取得
+    filter_data = filter_df[
+        ["node_distance", "epsilon", "fidelity"]
+    ].copy()
+
+    other_data = other_df[
+        ["node_distance", "epsilon", "fidelity"]
+    ].copy()
 
     # 同じ条件のデータ同士を結合
     merged = pd.merge(
@@ -212,6 +217,58 @@ def compare_fidelity(
         results.append(result)
 
     return pd.DataFrame(results)
+
+
+# ==================================================
+# Fidelityが0.9以上となる組み合わせの割合
+# ==================================================
+
+def calculate_high_fidelity_ratio(
+    result_df,
+    filter_protocol,
+    other_protocol,
+    threshold=0.9
+):
+    """
+    Fidelityがthreshold以上となる組み合わせの割合を計算する。
+    分母は両プロトコルで共通して比較できた組み合わせの総数。
+    """
+
+    total_combinations = len(result_df)
+
+    if total_combinations == 0:
+        print("No combinations to calculate.")
+        return
+
+    print("\n===== High Fidelity Ratio =====")
+    print(f"Threshold: Fidelity >= {threshold}")
+    print(f"Total combinations: {total_combinations}")
+
+    # Filterの割合
+    filter_count = (
+        result_df["fidelity_filter"] >= threshold
+    ).sum()
+
+    filter_ratio = filter_count / total_combinations * 100
+
+    # 比較対象の割合
+    other_count = (
+        result_df["fidelity_other"] >= threshold
+    ).sum()
+
+    other_ratio = other_count / total_combinations * 100
+
+    print(
+        f"{PROTOCOLS[filter_protocol]}: "
+        f"{filter_count}/{total_combinations} "
+        f"({filter_ratio:.2f}%)"
+    )
+
+    print(
+        f"{PROTOCOLS[other_protocol]}: "
+        f"{other_count}/{total_combinations} "
+        f"({other_ratio:.2f}%)"
+    )
 
 
 # ==================================================
@@ -436,6 +493,14 @@ for noise in NOISES:
         if result_df.empty:
             print("No matching combinations.")
             continue
+
+        # Fidelityが0.9以上となる組み合わせの割合を計算
+        calculate_high_fidelity_ratio(
+            result_df,
+            filter_protocol,
+            other_protocol,
+            threshold=0.9
+        )
 
         # 全結果を保存用リストに追加
         all_results.append(result_df)
