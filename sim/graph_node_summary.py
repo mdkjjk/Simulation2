@@ -13,25 +13,25 @@ matplotlib.use("Agg")
 BASE_DIR = Path("./combination/plots")
 
 PROTOCOLS = {
+    "original": "Teleportation result_1.csv",
     "bennet": "Bennet result_1.csv",
     "deutsch": "Deutsch result_1.csv",
     "filter": "Filter summary.csv",
+    "protect": "protect summary.csv",
     "filter-bennet": "Filter-Bennet summary.csv",
     "filter-deutsch": "Filter-Deutsch summary.csv",
-    "original": "Teleportation result_1.csv",
-    "protect": "protect summary.csv",
     "protect-bennet": "protect-bennet summary.csv",
     "protect-deutsch": "protect-deutsch summary.csv"
 }
 
 LABEL = {
+    "original": "Standard",
     "bennet": "Recurrence",
     "deutsch": "QPA",
     "filter": "Filter",
+    "protect": "WMFR",
     "filter-bennet": "Filter-Recurrence",
     "filter-deutsch": "Filter-QPA",
-    "original": "Standard",
-    "protect": "WMFR",
     "protect-bennet": "WMFR-Recurrence",
     "protect-deutsch": "WMFR-QPA"
 }
@@ -72,6 +72,25 @@ MARKERS = {
     "protect": "X",
     "protect-bennet": "*",
     "protect-deutsch": "h"
+}
+
+COLORS = {
+    "bennet": "blue",
+    "deutsch": "red",
+    "filter": "green",
+    "filter-bennet": "orange",
+    "filter-deutsch": "purple",
+    "protect": "brown",
+    "protect-bennet": "pink",
+    "protect-deutsch": "cyan",
+    "original": "black"
+}
+
+TITLES = {
+    "fidelity": "Teleportation Fidelity",
+    "pairs": "Entanglement Overhead",
+    "probability": "Success Probability",
+    "time": "Execution Time"
 }
 
 
@@ -173,6 +192,28 @@ def select_best_fidelity(df):
     return best_df
 
 
+def normalize_high(series):
+    """値が大きいほど良い指標を0～1に正規化"""
+    min_val = series.min()
+    max_val = series.max()
+
+    if max_val == min_val:
+        return pd.Series(1.0, index=series.index)
+
+    return (series - min_val) / (max_val - min_val)
+
+
+def normalize_low(series):
+    """値が小さいほど良い指標を0～1に正規化"""
+    min_val = series.min()
+    max_val = series.max()
+
+    if max_val == min_val:
+        return pd.Series(1.0, index=series.index)
+
+    return (max_val - series) / (max_val - min_val)
+
+
 # ==================================================
 # グラフ作成・CSV保存
 # ==================================================
@@ -215,7 +256,108 @@ for noise in NOISES:
             print(f"No valid fidelity data : {protocol}")
             continue
 
+        # エンタングルメント・オーバーヘッド
+        if protocol not in {"original", "filter", "protect"}:
+            best_data["overhead"] = best_data["pairs"] / 2
+        else:
+            best_data["overhead"] = best_data["pairs"]
+
         data_dict[protocol] = best_data
+
+        # 全プロトコルのデータを結合
+        score_data = []
+
+        for protocol, df in data_dict.items():
+            if protocol == "original":
+                continue
+
+            temp = df[
+                [
+                    "node_distance",
+                    "fidelity",
+                    "overhead",
+                    "probability",
+                    "time"
+                ]
+            ].copy()
+
+            temp["protocol"] = protocol
+            score_data.append(temp)
+
+        # データが存在するか確認
+        if not score_data:
+            print("総合スコアを計算できるプロトコルがありません。")
+            continue
+
+        score_df = pd.concat(score_data, ignore_index=True)
+
+        # ノード間距離ごとにプロトコル間で正規化
+        metrics = ["fidelity", "overhead", "probability", "time"]
+
+        for metric in metrics:
+            if metric in ["fidelity", "probability"]:
+                score_df[f"{metric}_score"] = (
+                    score_df.groupby("node_distance")[metric]
+                    .transform(normalize_high)
+                )
+            else:
+                score_df[f"{metric}_score"] = (
+                    score_df.groupby("node_distance")[metric]
+                    .transform(normalize_low)
+                )
+
+        # 4つの評価指標を等しい重みで統合
+        score_df["total_score"] = (
+            0.4 * score_df["fidelity_score"]
+            + 0.25 * score_df["overhead_score"]
+            + 0.25 * score_df["probability_score"]
+            + 0.1 * score_df["time_score"]
+        )
+
+        plt.figure(figsize=(12, 7))
+
+        for protocol in score_df["protocol"].unique():
+            plot_data = score_df[
+                score_df["protocol"] == protocol
+            ].sort_values("node_distance")
+
+            plt.rcParams.update({
+                            "font.size": 12,
+                            "axes.titlesize": 16,
+                            "axes.labelsize": 14,
+                            "xtick.labelsize": 13,
+                            "ytick.labelsize": 13,
+                            "legend.fontsize": 12
+                        })
+
+            plt.plot(
+                plot_data["node_distance"],
+                plot_data["total_score"],
+                color=COLORS[protocol],
+                linestyle=LINE_STYLES[protocol],
+                marker=MARKERS[protocol],
+                markersize=6,
+                markerfacecolor="white",
+                markeredgewidth=1.5,
+                markevery=1,
+                linewidth=2,
+                label=LABEL[protocol]
+            )
+
+        plt.xlabel("Node distance [km]")
+        plt.ylabel("Overall Score")
+        plt.title("Overall Performance Comparison", fontsize=16)
+
+        plt.ylim(0, 1.05)
+        plt.grid(True)
+        plt.legend()
+        plt.tight_layout()
+
+        output_path = SAVE_DIR / "node_distance" / noise / "overall_score.png"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        plt.savefig(output_path, dpi=300)
+        plt.close()
 
         # ------------------------------------------
         # CSV保存用データを作成
@@ -277,18 +419,22 @@ for noise in NOISES:
                 ["node_distance", column]
             ].dropna().copy()
 
-            # pairs列は、指定した3プロトコル以外を2で割る
-            if column == "pairs" and protocol not in {
-                "filter", "protect", "original"
-            }:
-                plot_data[column] = plot_data[column] / 2
-
             if plot_data.empty:
                 continue
+
+            plt.rcParams.update({
+                "font.size": 12,
+                "axes.titlesize": 16,
+                "axes.labelsize": 14,
+                "xtick.labelsize": 13,
+                "ytick.labelsize": 13,
+                "legend.fontsize": 12
+            })
 
             plt.plot(
                 plot_data["node_distance"],
                 plot_data[column],
+                color=COLORS[protocol],
                 linestyle=LINE_STYLES[protocol],
                 marker=MARKERS[protocol],
                 markersize=6,
@@ -307,10 +453,14 @@ for noise in NOISES:
             continue
 
         plt.xlabel("Node distance [km]")
-        plt.ylabel(column)
+        if column == "time":
+            plt.ylabel("Time [ns]")
+        else:
+            plt.ylabel(column.capitalize())
 
+        title = TITLES.get(column, column)
         plt.title(
-            f"{column} comparison\n{noise}"
+            f"{title}\n{noise}"
         )
 
         plt.grid(True)
