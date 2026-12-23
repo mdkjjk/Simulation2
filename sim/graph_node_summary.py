@@ -306,12 +306,18 @@ for noise in NOISES:
                     .transform(normalize_low)
                 )
 
-        # 4つの評価指標を等しい重みで統合
+        WEIGHTS = {
+            "fidelity": 0.4,
+            "overhead": 0.2,
+            "probability": 0.2,
+            "time": 0.2
+        }
+
         score_df["total_score"] = (
-            0.4 * score_df["fidelity_score"]
-            + 0.25 * score_df["overhead_score"]
-            + 0.25 * score_df["probability_score"]
-            + 0.1 * score_df["time_score"]
+            WEIGHTS["fidelity"] * score_df["fidelity_score"]
+            + WEIGHTS["overhead"] * score_df["overhead_score"]
+            + WEIGHTS["probability"] * score_df["probability_score"]
+            + WEIGHTS["time"] * score_df["time_score"]
         )
 
         plt.figure(figsize=(12, 7))
